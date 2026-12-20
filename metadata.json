@@ -1,0 +1,6 @@
+{
+  "name": "Égida del Olimpo",
+  "description": "RPG de acción en pixel art ambientado en la Grecia mítica con cuatro regiones, combate con combos, forja, árbol de habilidades, bestiario y guardado local.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
