@@ -24,27 +24,85 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Instalar dependencias y compilar web
+      - name: Detectar proyecto, compilar web y preparar Capacitor
         run: |
-          npm install
-          npm run build
+          set -e
+          echo "Contenido de la raíz del repositorio:"
+          ls -la
 
-      - name: Configurar Capacitor y crear Android (automático)
-        run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android
-          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-            npx cap init "Égida del Olimpo" "com.egida.olimpo" --web-dir=dist
+          PKG_PATH=$(find . -maxdepth 3 -name "package.json" -not -path "*/node_modules/*" -not -path "*/.git/*" | head -n 1 || true)
+
+          if [ -n "$PKG_PATH" ]; then
+            APP_DIR=$(dirname "$PKG_PATH")
+            echo "Proyecto Node encontrado en: $APP_DIR"
+            cd "$APP_DIR"
+            npm install
+            if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.build ? 0 : 1)"; then
+              npm run build
+            fi
+
+            if [ -d "dist" ]; then
+              WEB_DIR="dist"
+            elif [ -d "build" ]; then
+              WEB_DIR="build"
+            else
+              mkdir -p www
+              find . -maxdepth 1 -type f ! -name "package*.json" ! -name "capacitor.config.*" -exec cp {} www/ \;
+              if [ ! -f "www/index.html" ]; then
+                FIRST_HTML=$(find www -maxdepth 1 -name "*.html" | head -n 1 || true)
+                [ -n "$FIRST_HTML" ] && cp "$FIRST_HTML" www/index.html
+              fi
+              WEB_DIR="www"
+            fi
+          else
+            echo "No hay package.json: usando modo HTML estático"
+            APP_DIR="."
+            npm init -y
+            rm -rf www
+            mkdir -p www
+            shopt -s dotglob nullglob
+            for item in *; do
+              case "$item" in
+                .git|.github|node_modules|android|www|package.json|package-lock.json) continue ;;
+                *) cp -r "$item" www/ ;;
+              esac
+            done
+            if [ ! -f "www/index.html" ]; then
+              FIRST_HTML=$(find www -maxdepth 2 -name "*.html" | head -n 1 || true)
+              if [ -n "$FIRST_HTML" ]; then
+                cp "$FIRST_HTML" www/index.html
+              else
+                echo "ERROR: No se encontró ningún archivo .html en el repositorio."
+                exit 1
+              fi
+            fi
+            WEB_DIR="www"
           fi
+
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            npx cap init "Égida del Olimpo" "com.egida.olimpo" --web-dir="$WEB_DIR"
+          fi
+
           if [ ! -d android ]; then
             npx cap add android
           fi
-          # Permitir vertical y horizontal (cambia fullSensor a sensorLandscape si quieres solo horizontal)
-          sed -i 's/android:exported="true"/android:exported="true" android:screenOrientation="fullSensor"/' android/app/src/main/AndroidManifest.xml || true
+
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ] && ! grep -q "android:screenOrientation" "$MANIFEST"; then
+            sed -i 's/android:exported="true"/android:exported="true" android:screenOrientation="fullSensor"/' "$MANIFEST"
+          fi
+
           npx cap sync android
 
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          echo "APK_PATH=$APP_DIR/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+
       - name: Compilar APK Debug
-        working-directory: android
         run: |
+          set -e
+          cd "$APP_DIR/android"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
@@ -52,5 +110,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: egida-del-olimpo-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.APK_PATH }}
           retention-days: 30
