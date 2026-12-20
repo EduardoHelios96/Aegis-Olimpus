@@ -1,0 +1,56 @@
+name: Compilar APK (Égida del Olimpo)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar dependencias y compilar web
+        run: |
+          npm install
+          npm run build
+
+      - name: Configurar Capacitor y crear Android (automático)
+        run: |
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            npx cap init "Égida del Olimpo" "com.egida.olimpo" --web-dir=dist
+          fi
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          # Permitir vertical y horizontal (cambia fullSensor a sensorLandscape si quieres solo horizontal)
+          sed -i 's/android:exported="true"/android:exported="true" android:screenOrientation="fullSensor"/' android/app/src/main/AndroidManifest.xml || true
+          npx cap sync android
+
+      - name: Compilar APK Debug
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Subir APK descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: egida-del-olimpo-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
